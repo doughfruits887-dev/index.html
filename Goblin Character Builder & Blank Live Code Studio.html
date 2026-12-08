@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <!-- Viewport settings for responsive layout across mobile, tablet, and desktop -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8">
+  <title>Goblin Character Preview Studio</title>
+
+  <!-- Load Tailwind CSS for clean responsive layout and UI styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Load Inter and Prompt/Noto Sans Thai fonts for crisp Thai & English typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* Use Noto Sans Thai + Inter for balanced legibility */
+    body {
+      font-family: 'Noto Sans Thai', 'Inter', sans-serif;
+    }
+
+    /* Subtle tactile press effect for character state and tool buttons */
+    .btn-tactile {
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease, background-color 140ms ease;
+    }
+    .btn-tactile:active {
+      transform: translateY(2px) scale(0.98);
+    }
+
+    /* Ensure canvas fills its responsive container smoothly */
+    #goblinCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: manipulation;
+    }
+
+    /* Monospace styling for live code editor */
+    #codeEditor {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      tab-size: 2;
+      line-height: 1.55;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Top Header Bar -->
+  <header class="border-b border-slate-800/80 bg-slate-900/80 backdrop-blur-md sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <!-- Small inline SVG badge for goblin icon -->
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shrink-0">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3c-2.5 0-4.5 1.5-5.5 3.5L2 5l2.5 5C4.2 11 4 12 4 13c0 4.4 3.6 8 8 8s8-3.6 8-8c0-1-.2-2-.5-3L22 5l-4.5 1.5C16.5 4.5 14.5 3 12 3z"/>
+            <circle cx="9.5" cy="12" r="1"/>
+            <circle cx="14.5" cy="12" r="1"/>
+            <path d="M8.5 16.5c1.5 1.2 5.5 1.2 7 0"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">
+            ตัวละครก๊อบลิน &amp; ช่องเขียนโค้ด (Goblin Code &amp; Preview)
+          </h1>
+          <p class="text-xs text-slate-400">
+            แก้ไขโค้ด Canvas แบบสด ๆ ทดสอบท่าทาง คัดลอก หรือดาวน์โหลดไฟล์ .html ไปใช้งานต่อได้ทันที
+          </p>
+        </div>
+      </div>
+
+      <!-- Status / Toast Message Pill -->
+      <div id="statusBanner" class="text-xs font-medium px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hidden items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="statusText">พร้อมใช้งาน</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace: Split/Responsive Canvas + Controls & Code Editor -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+    <!-- Left / Top Column: Canvas Preview & State Controls (6 cols on xl) -->
+    <div class="xl:col-span-6 flex flex-col gap-4">
+
+      <!-- Canvas Viewport Card -->
+      <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-2xl">
+        <div class="relative w-full h-[330px] sm:h-[400px] md:h-[440px] rounded-xl overflow-hidden border border-slate-700/80 bg-slate-950">
+          <canvas id="goblinCanvas"></canvas>
+
+          <!-- Overlay HUD: Active State Indicator & Quick Hint -->
+          <div class="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-2">
+            <span id="stateBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-900/85 text-emerald-300 border border-emerald-500/40 backdrop-blur-sm">
+              สถานะ: หายใจ / ยืนนิ่ง (Idle)
+            </span>
+            <span class="hidden sm:inline-block px-2.5 py-1 rounded-full text-[11px] bg-slate-900/75 text-slate-300 border border-slate-700/70 backdrop-blur-sm">
+              แตะหรือคลิกที่ตัวก๊อบลินเพื่อกระตุกหู / ตอบสนอง
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Animation States & Scene / Export Controls -->
+      <section class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+
+        <!-- Animation States (7 cols on sm+) -->
+        <div class="sm:col-span-7 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+              โหมดท่าทาง (Animation State)
+            </h2>
+            <span class="text-xs text-slate-400">เลือกดูท่าทาง</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-state="idle" class="state-btn btn-tactile px-3 py-2.5 rounded-xl text-sm font-semibold border bg-emerald-500/20 text-emerald-300 border-emerald-400/60 shadow-md shadow-emerald-950/50 flex flex-col items-center justify-center gap-0.5">
+              <span>ยืนนิ่ง</span>
+              <span class="text-[11px] font-normal opacity-80">Idle</span>
+            </button>
+
+            <button type="button" data-state="walk" class="state-btn btn-tactile px-3 py-2.5 rounded-xl text-sm font-semibold border bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5">
+              <span>เดิน / เด้ง</span>
+              <span class="text-[11px] font-normal opacity-80">Walk / Bounce</span>
+            </button>
+
+            <button type="button" data-state="attack" class="state-btn btn-tactile px-3 py-2.5 rounded-xl text-sm font-semibold border bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5">
+              <span>โจมตี</span>
+              <span class="text-[11px] font-normal opacity-80">Attack / Swing</span>
+            </button>
+
+            <button type="button" data-state="hurt" class="state-btn btn-tactile px-3 py-2.5 rounded-xl text-sm font-semibold border bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5">
+              <span>โดนโจมตี</span>
+              <span class="text-[11px] font-normal opacity-80">Hurt / Shake</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Background Scene & PNG Snapshot (5 cols on sm+) -->
+        <div class="sm:col-span-5 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+              ฉากหลัง &amp; รูป PNG
+            </h2>
+          </div>
+
+          <div class="flex flex-col gap-2.5">
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-bg="grid" class="bg-btn btn-tactile px-2 py-2 rounded-xl text-xs font-semibold border bg-sky-500/20 text-sky-300 border-sky-400/60">
+                ตารางกริด
+              </button>
+              <button type="button" data-bg="dungeon" class="bg-btn btn-tactile px-2 py-2 rounded-xl text-xs font-semibold border bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800">
+                ดันเจี้ยน
+              </button>
+              <button type="button" data-bg="forest" class="bg-btn btn-tactile px-2 py-2 rounded-xl text-xs font-semibold border bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800">
+                ป่าลึก
+              </button>
+            </div>
+
+            <button id="exportPngBtn" type="button" class="btn-tactile w-full px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 flex items-center justify-center gap-2">
+              <svg class="w-4 h-4 shrink-0 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
+              <span>ดาวน์โหลด PNG</span>
+            </button>
+          </div>
+        </div>
+
+      </section>
+    </div>
+
+    <!-- Right / Bottom Column: Interactive Live Code Editor Panel (6 cols on xl) -->
+    <section class="xl:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-2xl flex flex-col gap-3">
+
+      <!-- Editor Header & Primary Action Buttons -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+            ช่องเขียนโค้ดตัวละคร (Live Canvas Code)
+          </h2>
+          <p class="text-[11px] sm:text-xs text-slate-400">
+            ปรับแต่งฟังก์ชัน <code class="text-emerald-300 bg-slate-800/90 px-1.5 py-0.5 rounded">drawGoblin(ctx, t, state, opts)</code> แล้วกดรันหรือดาวน์โหลดเป็นไฟล์ .html
+          </p>
+        </div>
+
+        <!-- Auto-update toggle -->
+        <label class="inline-flex items-center gap-2 text-xs text-slate-300 bg-slate-800/80 border border-slate-700/80 px-3 py-1.5 rounded-xl cursor-pointer select-none">
+          <input id="autoUpdateToggle" type="checkbox" class="rounded accent-emerald-400 w-3.5 h-3.5" checked>
+          <span>อัปเดตอัตโนมัติ</span>
+        </label>
+      </div>
+      <!-- Toolbar Buttons: Run / Clear / Copy / Download .html -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button id="runCodeBtn" type="button" class="btn-tactile px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-950/60 flex items-center justify-center gap-1.5" title="รันโค้ด (Ctrl/Cmd + Enter)">
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="6 4 20 12 6 20 6 4"/>
+          </svg>
+          <span>รันโค้ด / อัปเดต</span>
+        </button>
+
+        <button id="resetCodeBtn" type="button" class="btn-tactile px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18"/>
+            <path d="M8 6V4h8v2"/>
+            <path d="M19 6l-1 14H6L5 6"/>
+          </svg>
+          <span>ล้างช่องโค้ด</span>
+        </button>
+
+        <button id="copyCodeBtn" type="button" class="btn-tactile px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          <span>คัดลอกโค้ด</span>
+        </button>
+
+        <button id="downloadHtmlBtn" type="button" class="btn-tactile px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white shadow-md shadow-sky-950/60 flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>ดาวน์โหลด .html</span>
+        </button>
+      </div>
+
+      <!-- Editable Code Textarea -->
+      <div class="relative rounded-xl overflow-hidden border border-slate-700/90 bg-slate-950">
+        <div class="flex items-center justify-between px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 text-[11px] text-slate-400">
+          <span>goblin-renderer.js (แก้ไขได้ทันที • กด Ctrl/Cmd + Enter เพื่อรัน)</span>
+          <span id="codeCompileBadge" class="text-emerald-400 font-medium">พร้อมรัน</span>
+        </div>
+        <textarea
+          id="codeEditor"
+          spellcheck="false"
+          placeholder="พิมพ์โค้ดของคุณที่นี่ เช่น:&#10;function drawGoblin(ctx, t, state, opts) {&#10;  // วาดตัวละครก๊อบลินบน ctx ได้เลย&#10;}"
+          class="w-full h-[360px] sm:h-[420px] p-3.5 bg-slate-950 text-emerald-100 placeholder:text-slate-600 text-xs sm:text-[13px] focus:outline-none resize-y"
+          aria-label="ช่องเขียนโค้ดตัวละครก๊อบลิน"
+        ></textarea>
+      </div>
+
+      <!-- Inline Error / Diagnostic Box (Shown when syntax or runtime error occurs) -->
+      <div id="errorBox" class="hidden rounded-xl border border-rose-500/50 bg-rose-950/40 text-rose-200 p-3 text-xs">
+        <div class="font-semibold text-rose-300 mb-1 flex items-center gap-1.5">
+          <span>พบข้อผิดพลาดในโค้ด (Code Error):</span>
+        </div>
+        <pre id="errorMessage" class="whitespace-pre-wrap font-mono text-[11px] text-rose-100 leading-relaxed"></pre>
+      </div>
+
+    </section>
+
+  </main>
+
+  <script>
+    /**
+     * Goblin Character Builder, Live Code Runner & Previewer
+     * Combines interactive animation controls, live code compilation/execution,
+     * inline error reporting, PNG snapshot export, and standalone .html export.
+     */
+    (function () {
+      const canvas = document.getElementById('goblinCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const codeEditor = document.getElementById('codeEditor');
+      const runCodeBtn = document.getElementById('runCodeBtn');
+      const resetCodeBtn = document.getElementById('resetCodeBtn');
+      const copyCodeBtn = document.getElementById('copyCodeBtn');
+      const downloadHtmlBtn = document.getElementById('downloadHtmlBtn');
+      const exportPngBtn = document.getElementById('exportPngBtn');
+      const autoUpdateToggle = document.getElementById('autoUpdateToggle');
+
+      const stateBadge = document.getElementById('stateBadge');
+      const statusBanner = document.getElementById('statusBanner');
+      const statusText = document.getElementById('statusText');
+      const codeCompileBadge = document.getElementById('codeCompileBadge');
+      const errorBox = document.getElementById('errorBox');
+      const errorMessage = document.getElementById('errorMessage');
+
+      const stateButtons = document.querySelectorAll('.state-btn');
+      const bgButtons = document.querySelectorAll('.bg-btn');
+
+      // Start empty so the user can write Canvas code cleanly from scratch
+      const DEFAULT_GOBLIN_CODE = '';
+
+      const stateLabels = {
+        idle: 'สถานะ: หายใจ / ยืนนิ่ง (Idle)',
+        walk: 'สถานะ: เดิน / เด้ง (Walk / Bounce)',
+        attack: 'สถานะ: โจมตี (Attack / Swing)',
+        hurt: 'สถานะ: โดนโจมตี (Hurt / Shake)'
+      };
+
+      const appState = {
+        animState: 'idle',
+        bgMode: 'grid',
+        time: 0,
+        stateTime: 0,
+        blinkTimer: 2.2,
+        blinkProgress: 0,
+        earTwitchTimer: 1.6,
+        earTwitchProgress: 0,
+        hitFlash: 0,
+        width: 720,
+        height: 440,
+        dpr: 1,
+        compiledDrawFn: null,
+        hasError: false
+      };
+
+      /**
+       * Clears inline error message and marks code status cleanly.
+       */
+      function clearCodeError(badgeLabel = 'รันสำเร็จ') {
+        appState.hasError = false;
+        errorBox.classList.add('hidden');
+        errorMessage.textContent = '';
+        codeCompileBadge.textContent = badgeLabel;
+        codeCompileBadge.className = badgeLabel === 'ช่องว่างพร้อมพิมพ์'
+          ? 'text-slate-400 font-medium'
+          : 'text-emerald-400 font-medium';
+      }
+
+      /**
+       * Clears inline error message and marks code as valid.
+       */
+      function clearCodeError() {
+        appState.hasError = false;
+        errorBox.classList.add('hidden');
+        errorMessage.textContent = '';
+        codeCompileBadge.textContent = 'รันสำเร็จ';
+        codeCompileBadge.className = 'text-emerald-400 font-medium';
+      }
+
+      /**
+       * Displays an inline error message in the editor panel.
+       */
+      function setCodeError(err) {
+        appState.hasError = true;
+        const msg = err && err.message ? `${err.name || 'Error'}: ${err.message}` : String(err);
+        errorMessage.textContent = msg;
+        errorBox.classList.remove('hidden');
+        codeCompileBadge.textContent = 'มีข้อผิดพลาด';
+        codeCompileBadge.className = 'text-rose-400 font-medium';
+      }
+
+      /**
+       * Compiles user code from the editor into a callable drawGoblin(ctx, t, state, opts) function.
+       * When the editor is empty, leaves the canvas in a clean ready-to-draw state without errors.
+       */
+      function compileUserCode(sourceCode) {
+        const trimmed = (sourceCode || '').trim();
+        if (!trimmed) {
+          appState.compiledDrawFn = null;
+          clearCodeError('ช่องว่างพร้อมพิมพ์');
+          return true;
+        }
+
+        try {
+          const factory = new Function(
+            'ctx',
+            't',
+            'state',
+            'opts',
+            `${sourceCode}\nif (typeof drawGoblin !== 'function') {\n  throw new Error('ไม่พบฟังก์ชัน drawGoblin(ctx, t, state, opts) ในโค้ด');\n}\nreturn drawGoblin(ctx, t, state, opts);`
+          );
+
+          const testCanvas = document.createElement('canvas');
+          testCanvas.width = 10;
+          testCanvas.height = 10;
+          const testCtx = testCanvas.getContext('2d');
+          factory(testCtx, 0, appState.animState, {
+            width: 100,
+            height: 100,
+            groundY: 80,
+            scale: 0.5,
+            shakeX: 0,
+            stateTime: 0,
+            blinkFactor: 1,
+            earTwitch: 0,
+            hitFlash: 0
+          });
+
+          appState.compiledDrawFn = (c, timeVal, stVal, optsVal) => factory(c, timeVal, stVal, optsVal);
+          clearCodeError('รันสำเร็จ');
+          return true;
+        } catch (err) {
+          setCodeError(err);
+          return false;
+        }
+      }
+
+      /**
+       * Draws a subtle empty-state prompt on the canvas when no code has been entered yet.
+       */
+      function drawEmptyStagePrompt(w, h, groundY) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const boxW = Math.min(w - 32, 420);
+        const boxH = 112;
+        const bx = (w - boxW) * 0.5;
+        const by = groundY - boxH - 28;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 14px "Noto Sans Thai", "Inter", sans-serif';
+        ctx.fillText('ช่องโค้ดว่างพร้อมพิมพ์ — เริ่มเขียนโค้ดทางขวามือได้เลย', w * 0.5, by + 38);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText('function drawGoblin(ctx, t, state, opts) { ... }', w * 0.5, by + 68);
+
+        ctx.fillStyle = '#34d399';
+        ctx.font = '11px "Noto Sans Thai", "Inter", sans-serif';
+        ctx.fillText('พิมพ์เสร็จแล้วกด "รันโค้ด / อัปเดต" หรือ Ctrl/Cmd + Enter', w * 0.5, by + 92);
+        ctx.restore();
+      }
+
+      /**
+       * Renders one full frame using the compiled user drawGoblin function.
+       */
+      function renderFrame() {
+        const w = appState.width;
+        const h = appState.height;
+        const groundY = Math.round(h * 0.78);
+
+        ctx.clearRect(0, 0, w, h);
+        drawBackground(w, h, groundY);
+
+        if (!appState.compiledDrawFn) {
+          if (!appState.hasError) {
+            drawEmptyStagePrompt(w, h, groundY);
+          }
+          return;
+        }
+
+        if (appState.bgMode === 'dungeon') {
+          const wallGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+          wallGrad.addColorStop(0, '#18141c');
+          wallGrad.addColorStop(1, '#2a2029');
+          ctx.fillStyle = wallGrad;
+          ctx.fillRect(0, 0, w, groundY);
+
+          const brickH = 38;
+          const brickW = 76;
+          ctx.strokeStyle = 'rgba(10, 8, 12, 0.65)';
+          ctx.lineWidth = 2;
+          for (let row = 0; row * brickH < groundY; row++) {
+            const y = row * brickH;
+            const offset = (row % 2) * (brickW / 2);
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+
+            for (let x = -offset; x < w; x += brickW) {
+              ctx.beginPath();
+              ctx.moveTo(x, y);
+              ctx.lineTo(x, Math.min(groundY, y + brickH));
+              ctx.stroke();
+            }
+          }
+
+          const glow = ctx.createRadialGradient(w * 0.5, groundY - 120, 20, w * 0.5, groundY - 120, Math.min(w, h) * 0.55);
+          glow.addColorStop(0, 'rgba(251, 146, 60, 0.20)');
+          glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(0, 0, w, groundY);
+
+          const floorGrad = ctx.createLinearGradient(0, groundY, 0, h);
+          floorGrad.addColorStop(0, '#332933');
+          floorGrad.addColorStop(1, '#171218');
+          ctx.fillStyle = floorGrad;
+          ctx.fillRect(0, groundY, w, h - groundY);
+
+          ctx.strokeStyle = '#574656';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(0, groundY);
+          ctx.lineTo(w, groundY);
+          ctx.stroke();
+          return;
+        }
+
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+        skyGrad.addColorStop(0, '#0f2922');
+        skyGrad.addColorStop(0.65, '#1b4332');
+        skyGrad.addColorStop(1, '#2d6a4f');
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, groundY);
+
+        const trunkPositions = [0.1, 0.24, 0.76, 0.9];
+        trunkPositions.forEach((ratio, idx) => {
+          const tx = w * ratio;
+          const trunkW = 24 + (idx % 2) * 10;
+          ctx.fillStyle = 'rgba(16, 36, 28, 0.55)';
+          ctx.fillRect(tx - trunkW / 2, 0, trunkW, groundY);
+        });
+
+        const mossGrad = ctx.createLinearGradient(0, groundY, 0, h);
+        mossGrad.addColorStop(0, '#386641');
+        mossGrad.addColorStop(0.35, '#283618');
+        mossGrad.addColorStop(1, '#141b0c');
+        ctx.fillStyle = mossGrad;
+        ctx.fillRect(0, groundY, w, h - groundY);
+
+        ctx.strokeStyle = '#6a994e';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, groundY);
+        ctx.lineTo(w, groundY);
+        ctx.stroke();
+      }
+
+      /**
+       * Renders one full frame using the compiled user drawGoblin function.
+       */
+      function renderFrame() {
+        const w = appState.width;
+        const h = appState.height;
+        const groundY = Math.round(h * 0.78);
+
+        ctx.clearRect(0, 0, w, h);
+        drawBackground(w, h, groundY);
+
+        if (!appState.compiledDrawFn) return;
+
+        const s = Math.max(0.72, Math.min(1.25, Math.min(w / 720, h / 440)));
+        const decay = appState.animState === 'hurt' ? Math.max(0, 1 - appState.stateTime * 1.4) : 0;
+        const shakeX = Math.sin(appState.time * 48) * 11 * decay * s;
+        const earTwitch = appState.earTwitchProgress > 0
+          ? Math.sin(appState.earTwitchProgress * Math.PI * 3) * 0.26 * appState.earTwitchProgress
+          : 0;
+        const blinkFactor = appState.animState === 'hurt'
+          ? 0.15
+          : (appState.blinkProgress > 0 ? Math.max(0.08, 1 - Math.sin(appState.blinkProgress * Math.PI)) : 1);
+
+        try {
+          ctx.save();
+          appState.compiledDrawFn(ctx, appState.time, appState.animState, {
+            width: w,
+            height: h,
+            groundY: groundY,
+            scale: s,
+            shakeX: shakeX,
+            stateTime: appState.stateTime,
+            blinkFactor: blinkFactor,
+            earTwitch: earTwitch,
+            hitFlash: appState.hitFlash
+          });
+          ctx.restore();
+          if (appState.hasError) {
+            clearCodeError();
+          }
+        } catch (runtimeErr) {
+          ctx.restore();
+          setCodeError(runtimeErr);
+        }
+      }
+
+      /**
+       * Advances procedural timers.
+       */
+      function updateSimulation(dt) {
+        appState.time += dt;
+        appState.stateTime += dt;
+
+        if (appState.blinkProgress > 0) {
+          appState.blinkProgress += dt * 5.2;
+          if (appState.blinkProgress >= 1) {
+            appState.blinkProgress = 0;
+            appState.blinkTimer = 1.8 + Math.random() * 2.6;
+          }
+        } else {
+          appState.blinkTimer -= dt;
+          if (appState.blinkTimer <= 0) {
+            appState.blinkProgress = 0.01;
+          }
+        }
+
+        if (appState.earTwitchProgress > 0) {
+          appState.earTwitchProgress -= dt * 2.6;
+          if (appState.earTwitchProgress < 0) {
+            appState.earTwitchProgress = 0;
+          }
+        } else {
+          appState.earTwitchTimer -= dt;
+          if (appState.earTwitchTimer <= 0) {
+            appState.earTwitchProgress = 1;
+            appState.earTwitchTimer = 2.1 + Math.random() * 3.0;
+          }
+        }
+
+        if (appState.hitFlash > 0) {
+          appState.hitFlash = Math.max(0, appState.hitFlash - dt * 2.5);
+        }
+      }
+
+      /**
+       * Main animation loop powered by requestAnimationFrame.
+       */
+      let lastTimestamp = null;
+      function animateLoop(timestamp) {
+        try {
+          if (lastTimestamp === null) {
+            lastTimestamp = timestamp;
+          }
+          const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+          lastTimestamp = timestamp;
+
+          updateSimulation(dt);
+          renderFrame();
+        } catch (err) {
+          console.error('Animation loop error:', err);
+        }
+        requestAnimationFrame(animateLoop);
+      }
+
+      /**
+       * Copies the current editor code to clipboard using execCommand fallback for iframe safety.
+       */
+      function copyEditorCode() {
+        try {
+          codeEditor.select();
+          codeEditor.setSelectionRange(0, codeEditor.value.length);
+          const copied = document.execCommand('copy');
+          if (copied) {
+            showStatus('คัดลอกโค้ดลงคลิปบอร์ดแล้ว');
+          } else {
+            showStatus('เลือกโค้ดไว้ให้แล้ว สามารถกด Ctrl/Cmd + C ได้ทันที');
+          }
+        } catch (err) {
+          console.error('Copy failed:', err);
+          showStatus('ไม่สามารถคัดลอกโค้ดอัตโนมัติได้');
+        }
+      }
+
+      /**
+       * Generates and downloads a standalone .html file containing the user's current Goblin Canvas code.
+       */
+      function downloadStandaloneHtml() {
+        try {
+          const userCode = codeEditor.value;
+          // Escape closing script tags inside user code if present so HTML stays well-formed
+          const safeUserCode = userCode.replace(/<\/script>/gi, '<\\/script>');
+
+          const standaloneHtml = `<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8">
+  <title>Goblin Canvas Character</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px;
+    }
+    canvas {
+      width: 100%;
+      max-width: 760px;
+      height: 440px;
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      display: block;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f1f5f9;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #334155; }
+  </style>
+</head>
+<body>
+  <canvas id="gameGoblinCanvas"></canvas>
+  <div class="controls">
+    <button type="button" onclick="setGoblinState('idle')">ยืนนิ่ง (Idle)</button>
+    <button type="button" onclick="setGoblinState('walk')">เดิน (Walk)</button>
+    <button type="button" onclick="setGoblinState('attack')">โจมตี (Attack)</button>
+    <button type="button" onclick="setGoblinState('hurt')">โดนโจมตี (Hurt)</button>
+  </div>
+  <script>
+${safeUserCode}
+
+    (function () {
+      const c = document.getElementById('gameGoblinCanvas');
+      const g = c.getContext('2d');
+      let currentState = '${appState.animState}';
+      let stateStart = performance.now();
+
+      window.setGoblinState = function (nextState) {
+        currentState = nextState;
+        stateStart = performance.now();
+      };
+
+      function fitCanvas() {
+        const rect = c.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        c.width = Math.max(260, Math.floor(rect.width * dpr));
+        c.height = Math.max(220, Math.floor(rect.height * dpr));
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', fitCanvas);
+      fitCanvas();
+
+      function loop(now) {
+        const rect = c.getBoundingClientRect();
+        const w = Math.max(260, Math.floor(rect.width));
+        const h = Math.max(220, Math.floor(rect.height));
+        const groundY = Math.round(h * 0.78);
+        const s = Math.max(0.7, Math.min(1.25, Math.min(w / 720, h / 440)));
+        const t = now / 1000;
+        const st = (now - stateStart) / 1000;
+
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = '#1e293b';
+        g.fillRect(0, groundY, w, h - groundY);
+
+        if (typeof drawGoblin === 'function') {
+          drawGoblin(g, t, currentState, {
+            width: w,
+            height: h,
+            groundY: groundY,
+            scale: s,
+            shakeX: 0,
+            stateTime: st,
+            blinkFactor: 1,
+            earTwitch: 0,
+            hitFlash: 0
+          });
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  <\\/script>
+</body>
+</html>`;
+
+          const blob = new Blob([standaloneHtml], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'goblin-character.html';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showStatus('ดาวน์โหลดไฟล์ goblin-character.html เรียบร้อยแล้ว');
+        } catch (err) {
+          console.error('HTML download failed:', err);
+          showStatus('ไม่สามารถสร้างไฟล์ .html ได้ในขณะนี้');
+        }
+      }
+
+      /**
+       * Exports the current canvas snapshot as PNG.
+       */
+      function exportPngSnapshot() {
+        try {
+          renderFrame();
+          const dataUrl = canvas.toDataURL('image/png');
+          const link = document.createElement('a');
+          const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+          link.download = `goblin-${appState.animState}-${stamp}.png`;
+          link.href = dataUrl;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          showStatus('ดาวน์โหลดภาพ PNG เรียบร้อยแล้ว');
+        } catch (err) {
+          console.error('PNG export failed:', err);
+          showStatus('ไม่สามารถบันทึกไฟล์ PNG ได้ในขณะนี้');
+        }
+      }
+
+      // Event listeners for state & background buttons
+      stateButtons.forEach((btn) => {
+        btn.addEventListener('click', () => setAnimationState(btn.dataset.state));
+      });
+
+      bgButtons.forEach((btn) => {
+        btn.addEventListener('click', () => setBackgroundMode(btn.dataset.bg));
+      });
+
+      // Editor action buttons
+      runCodeBtn.addEventListener('click', () => {
+        if (compileUserCode(codeEditor.value)) {
+          renderFrame();
+          showStatus('รันโค้ดและอัปเดตตัวละครแล้ว');
+        }
+      });
+
+      resetCodeBtn.addEventListener('click', () => {
+        codeEditor.value = '';
+        if (compileUserCode(codeEditor.value)) {
+          renderFrame();
+          showStatus('ล้างช่องโค้ดเป็นช่องว่างพร้อมพิมพ์แล้ว');
+        }
+      });
+
+      copyCodeBtn.addEventListener('click', copyEditorCode);
+      downloadHtmlBtn.addEventListener('click', downloadStandaloneHtml);
+      exportPngBtn.addEventListener('click', exportPngSnapshot);
+
+      // Live / auto-update when editing code
+      let autoUpdateTimer = null;
+      codeEditor.addEventListener('input', () => {
+        if (!codeEditor.value.trim()) {
+          compileUserCode('');
+          renderFrame();
+          return;
+        }
+        if (!autoUpdateToggle.checked) return;
+        clearTimeout(autoUpdateTimer);
+        autoUpdateTimer = setTimeout(() => {
+          compileUserCode(codeEditor.value);
+        }, 220);
+      });
+
+      // Shortcut: Ctrl/Cmd + Enter to run code immediately
+      codeEditor.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          if (compileUserCode(codeEditor.value)) {
+            renderFrame();
+            showStatus('รันโค้ดด้วยทางลัดเรียบร้อยแล้ว');
+          }
+        }
+      });
+
+      // Tap/click on canvas triggers ear twitch & subtle reaction
+      canvas.addEventListener('click', () => {
+        appState.earTwitchProgress = 1;
+        appState.hitFlash = Math.max(appState.hitFlash, 0.35);
+      });
+
+      // Responsive window resize handling
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        renderFrame();
+      });
+
+      // Initialize editor, canvas, and animation loop on load
+      window.addEventListener('load', () => {
+        codeEditor.value = DEFAULT_GOBLIN_CODE;
+        compileUserCode(codeEditor.value);
+        resizeCanvas();
+        renderFrame();
+        requestAnimationFrame(animateLoop);
+      });
+    })();
+  </script>
+</body>
+</html>
