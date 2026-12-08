@@ -311,6 +311,63 @@
         hasError: false
       };
 
+      /** ปรับขนาดผืนผ้าใบให้ตรงกับกรอบที่แสดง (รองรับจอ retina) */
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(260, Math.round(rect.width));
+        const h = Math.max(220, Math.round(rect.height));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        appState.width = w;
+        appState.height = h;
+        appState.dpr = dpr;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      /** แสดงข้อความสถานะสั้น ๆ มุมบน แล้วซ่อนเอง */
+      let statusTimer = null;
+      function showStatus(msg) {
+        statusText.textContent = msg;
+        statusBanner.classList.remove('hidden');
+        statusBanner.classList.add('flex');
+        clearTimeout(statusTimer);
+        statusTimer = setTimeout(() => {
+          statusBanner.classList.add('hidden');
+          statusBanner.classList.remove('flex');
+        }, 2400);
+      }
+
+      const STATE_ON = ['bg-emerald-500/20', 'text-emerald-300', 'border-emerald-400/60', 'shadow-md', 'shadow-emerald-950/50'];
+      const STATE_OFF = ['bg-slate-800/80', 'text-slate-300', 'border-slate-700'];
+      const BG_ON = ['bg-sky-500/20', 'text-sky-300', 'border-sky-400/60'];
+      const BG_OFF = ['bg-slate-800/80', 'text-slate-300', 'border-slate-700'];
+      function markActive(buttons, key, value, on, off) {
+        buttons.forEach((btn) => {
+          const active = btn.dataset[key] === value;
+          btn.classList.remove(...(active ? off : on));
+          btn.classList.add(...(active ? on : off));
+        });
+      }
+
+      /** เปลี่ยนท่าทาง idle / walk / attack / hurt */
+      function setAnimationState(state) {
+        if (!stateLabels[state]) return;
+        appState.animState = state;
+        appState.stateTime = 0;
+        if (state === 'hurt') appState.hitFlash = 1;
+        stateBadge.textContent = stateLabels[state];
+        markActive(stateButtons, 'state', state, STATE_ON, STATE_OFF);
+      }
+
+      /** เปลี่ยนพื้นหลัง grid / dungeon / forest */
+      function setBackgroundMode(mode) {
+        if (mode !== 'grid' && mode !== 'dungeon' && mode !== 'forest') return;
+        appState.bgMode = mode;
+        markActive(bgButtons, 'bg', mode, BG_ON, BG_OFF);
+        renderFrame();
+      }
+
       /**
        * Clears inline error message and marks code status cleanly.
        */
@@ -325,21 +382,11 @@
       }
 
       /**
-       * Clears inline error message and marks code as valid.
-       */
-      function clearCodeError() {
-        appState.hasError = false;
-        errorBox.classList.add('hidden');
-        errorMessage.textContent = '';
-        codeCompileBadge.textContent = 'รันสำเร็จ';
-        codeCompileBadge.className = 'text-emerald-400 font-medium';
-      }
-
-      /**
        * Displays an inline error message in the editor panel.
        */
-      function setCodeError(err) {
+      function setCodeError(err, source = 'compile') {
         appState.hasError = true;
+        appState.errorSource = source;   // 'compile' = แก้โค้ดแล้วรันใหม่ถึงจะหาย · 'runtime' = หายเองเมื่อวาดสำเร็จ
         const msg = err && err.message ? `${err.name || 'Error'}: ${err.message}` : String(err);
         errorMessage.textContent = msg;
         errorBox.classList.remove('hidden');
@@ -410,7 +457,7 @@
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 14);
+        if (ctx.roundRect) ctx.roundRect(bx, by, boxW, boxH, 14); else ctx.rect(bx, by, boxW, boxH);
         ctx.fill();
         ctx.stroke();
 
@@ -429,20 +476,32 @@
       }
 
       /**
-       * Renders one full frame using the compiled user drawGoblin function.
+       * Paints the selected stage background (grid / dungeon / forest).
        */
-      function renderFrame() {
-        const w = appState.width;
-        const h = appState.height;
-        const groundY = Math.round(h * 0.78);
+      function drawBackground(w, h, groundY) {
+        if (appState.bgMode === 'grid') {
+          const bg = ctx.createLinearGradient(0, 0, 0, h);
+          bg.addColorStop(0, '#0f172a');
+          bg.addColorStop(1, '#1e293b');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
 
-        ctx.clearRect(0, 0, w, h);
-        drawBackground(w, h, groundY);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+          ctx.lineWidth = 1;
+          const step = 40;
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += step) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); }
+          for (let y = 0; y <= h; y += step) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); }
+          ctx.stroke();
 
-        if (!appState.compiledDrawFn) {
-          if (!appState.hasError) {
-            drawEmptyStagePrompt(w, h, groundY);
-          }
+          ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+          ctx.fillRect(0, groundY, w, h - groundY);
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, groundY + 0.5);
+          ctx.lineTo(w, groundY + 0.5);
+          ctx.stroke();
           return;
         }
 
@@ -532,10 +591,15 @@
         const h = appState.height;
         const groundY = Math.round(h * 0.78);
 
+        ctx.setTransform(appState.dpr, 0, 0, appState.dpr, 0, 0);   // กันโค้ดผู้ใช้ทำ transform/alpha ค้างข้ามเฟรม
+        ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, w, h);
         drawBackground(w, h, groundY);
 
-        if (!appState.compiledDrawFn) return;
+        if (!appState.compiledDrawFn) {
+          if (!appState.hasError) drawEmptyStagePrompt(w, h, groundY);
+          return;
+        }
 
         const s = Math.max(0.72, Math.min(1.25, Math.min(w / 720, h / 440)));
         const decay = appState.animState === 'hurt' ? Math.max(0, 1 - appState.stateTime * 1.4) : 0;
@@ -561,12 +625,13 @@
             hitFlash: appState.hitFlash
           });
           ctx.restore();
-          if (appState.hasError) {
+          // ล้างเฉพาะ error ตอนวาด (runtime) — error ตอนคอมไพล์ต้องรอผู้ใช้แก้โค้ดแล้วรันใหม่ ไม่งั้นเฟรมถัดไปจะลบข้อความทิ้ง
+          if (appState.hasError && appState.errorSource === 'runtime') {
             clearCodeError();
           }
         } catch (runtimeErr) {
           ctx.restore();
-          setCodeError(runtimeErr);
+          setCodeError(runtimeErr, 'runtime');
         }
       }
 
@@ -766,7 +831,7 @@ ${safeUserCode}
       }
       requestAnimationFrame(loop);
     })();
-  <\\/script>
+  <\/script>
 </body>
 </html>`;
 
